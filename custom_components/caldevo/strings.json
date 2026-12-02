@@ -1,0 +1,123 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect caldevo",
+        "description": "In the caldevo app, open Settings › Account › Home Assistant and create a pairing code. Home Assistant gets access to the rooms you see in that organisation, with your rights.",
+        "data": {
+          "server": "Server",
+          "pairing_code": "Pairing code"
+        },
+        "data_description": {
+          "server": "Leave as is unless your organisation runs its own caldevo server.",
+          "pairing_code": "8 characters, valid for 10 minutes, single use."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect caldevo",
+        "description": "The connection to {organisation} has ended: it was revoked in the app, or Home Assistant was offline for more than 30 days. Create a new pairing code in the caldevo app (Settings › Account › Home Assistant) for the same organisation and account.",
+        "data": {
+          "pairing_code": "Pairing code"
+        }
+      }
+    },
+    "error": {
+      "invalid_pairing_code": "The pairing code is invalid, expired or already used. Create a new one in the app.",
+      "rate_limited": "Too many attempts. Wait a minute and try again.",
+      "cannot_connect": "Cannot reach the caldevo server."
+    },
+    "abort": {
+      "already_configured": "This organisation is already connected with this account.",
+      "reauth_successful": "Reconnected.",
+      "wrong_account": "The pairing code belongs to another organisation or account. Create it with the account and organisation of this entry."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Rooms",
+        "data": {
+          "room_groups": "Room groups"
+        },
+        "data_description": {
+          "room_groups": "Only add rooms of these groups. Select none for all rooms."
+        }
+      }
+    },
+    "abort": {
+      "cannot_connect": "Cannot reach the caldevo server."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "alarm": {
+        "name": "Alarm",
+        "state_attributes": {
+          "count": {
+            "name": "Count"
+          },
+          "indicator": {
+            "name": "Severity"
+          }
+        }
+      },
+      "heat_schedule": {
+        "name": "Heat schedule",
+        "state_attributes": {
+          "next_change": {
+            "name": "Next change"
+          },
+          "next_target_temperature": {
+            "name": "Next target temperature"
+          },
+          "paused_until": {
+            "name": "Paused until"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "valve_position": {
+        "name": "Valve position"
+      },
+      "transmission": {
+        "name": "Transmission",
+        "state": {
+          "ok": "OK",
+          "pending": "Pending",
+          "warning": "Warning",
+          "error": "Error"
+        },
+        "state_attributes": {
+          "last_contact": {
+            "name": "Last contact"
+          }
+        }
+      },
+      "open_alarms": {
+        "name": "Open alarms",
+        "unit_of_measurement": "alarms"
+      }
+    }
+  },
+  "exceptions": {
+    "session_invalid": {
+      "message": "The connection to caldevo has ended. Reconnect it with a new pairing code."
+    },
+    "update_failed": {
+      "message": "Error fetching data from caldevo: {error}"
+    },
+    "only_heat": {
+      "message": "caldevo rooms only support the heat mode."
+    },
+    "valve_position_mode": {
+      "message": "The room is controlled by valve position. Switch it back to temperature in the caldevo app to set a target temperature."
+    },
+    "set_temperature_rejected": {
+      "message": "caldevo rejected the target temperature: {message}"
+    },
+    "set_temperature_failed": {
+      "message": "Could not set the target temperature: {error}"
+    }
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "caldevo verbinden",
+        "description": "Öffne in der caldevo-App Einstellungen › Konto › Home Assistant und erzeuge einen Kopplungscode. Home Assistant erhält Zugriff auf die Räume, die Du in dieser Organisation siehst, mit Deinen Rechten.",
+        "data": {
+          "server": "Server",
+          "pairing_code": "Kopplungscode"
+        },
+        "data_description": {
+          "server": "Lass den Wert stehen, außer Deine Organisation betreibt einen eigenen caldevo-Server.",
+          "pairing_code": "8 Zeichen, 10 Minuten gültig, nur einmal verwendbar."
+        }
+      },
+      "reauth_confirm": {
+        "title": "caldevo neu verbinden",
+        "description": "Die Verbindung zu {organisation} ist beendet: Sie wurde in der App widerrufen, oder Home Assistant war länger als 30 Tage offline. Erzeuge in der caldevo-App (Einstellungen › Konto › Home Assistant) einen neuen Kopplungscode für dieselbe Organisation und dasselbe Konto.",
+        "data": {
+          "pairing_code": "Kopplungscode"
+        }
+      }
+    },
+    "error": {
+      "invalid_pairing_code": "Der Kopplungscode ist ungültig, abgelaufen oder schon verwendet. Erzeuge in der App einen neuen.",
+      "rate_limited": "Zu viele Versuche. Warte eine Minute und versuche es dann noch einmal.",
+      "cannot_connect": "Der caldevo-Server ist nicht erreichbar."
+    },
+    "abort": {
+      "already_configured": "Diese Organisation ist mit diesem Konto schon verbunden.",
+      "reauth_successful": "Wieder verbunden.",
+      "wrong_account": "Der Kopplungscode gehört zu einer anderen Organisation oder einem anderen Konto. Erzeuge ihn mit Konto und Organisation dieses Eintrags."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Räume",
+        "data": {
+          "room_groups": "Raumgruppen"
+        },
+        "data_description": {
+          "room_groups": "Nur Räume dieser Gruppen hinzufügen. Keine Auswahl bedeutet alle Räume."
+        }
+      }
+    },
+    "abort": {
+      "cannot_connect": "Der caldevo-Server ist nicht erreichbar."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "alarm": {
+        "name": "Meldung",
+        "state_attributes": {
+          "count": {
+            "name": "Anzahl"
+          },
+          "indicator": {
+            "name": "Schwere"
+          }
+        }
+      },
+      "heat_schedule": {
+        "name": "Heizplan",
+        "state_attributes": {
+          "next_change": {
+            "name": "Nächste Änderung"
+          },
+          "next_target_temperature": {
+            "name": "Nächste Zieltemperatur"
+          },
+          "paused_until": {
+            "name": "Pausiert bis"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "valve_position": {
+        "name": "Ventilöffnung"
+      },
+      "transmission": {
+        "name": "Übertragung",
+        "state": {
+          "ok": "OK",
+          "pending": "Ausstehend",
+          "warning": "Warnung",
+          "error": "Fehler"
+        },
+        "state_attributes": {
+          "last_contact": {
+            "name": "Letzter Kontakt"
+          }
+        }
+      },
+      "open_alarms": {
+        "name": "Offene Meldungen",
+        "unit_of_measurement": "Meldungen"
+      }
+    }
+  },
+  "exceptions": {
+    "session_invalid": {
+      "message": "Die Verbindung zu caldevo ist beendet. Verbinde sie mit einem neuen Kopplungscode neu."
+    },
+    "update_failed": {
+      "message": "Fehler beim Abrufen der Daten von caldevo: {error}"
+    },
+    "only_heat": {
+      "message": "caldevo-Räume kennen nur den Modus Heizen."
+    },
+    "valve_position_mode": {
+      "message": "Der Raum wird über die Ventilöffnung gesteuert. Stelle ihn in der caldevo-App wieder auf Temperatur um, dann kannst Du die Zieltemperatur einstellen."
+    },
+    "set_temperature_rejected": {
+      "message": "caldevo hat die Zieltemperatur abgelehnt: {message}"
+    },
+    "set_temperature_failed": {
+      "message": "Die Zieltemperatur konnte nicht gesetzt werden: {error}"
+    }
+  }
+}

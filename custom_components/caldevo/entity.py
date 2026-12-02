@@ -40,6 +40,17 @@ def room_id_from_device(entry: CaldevoConfigEntry, device: dr.DeviceEntry) -> in
     return None
 
 
+def organisation_device_info(entry: CaldevoConfigEntry) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={organisation_device_identifier(entry)},
+        name=entry.runtime_data.data.organisation.name,
+        manufacturer=MANUFACTURER,
+        model="Organisation",
+        entry_type=DeviceEntryType.SERVICE,
+        configuration_url=entry.data[CONF_SERVER],
+    )
+
+
 class CaldevoEntity(CoordinatorEntity[CaldevoCoordinator]):
     _attr_has_entity_name = True
 
@@ -50,21 +61,13 @@ class CaldevoOrganisationEntity(CaldevoEntity):
     def __init__(self, coordinator: CaldevoCoordinator, key: str) -> None:
         super().__init__(coordinator)
         entry = coordinator.config_entry
-        organisation = coordinator.data.organisation
         self._attr_unique_id = f"{_scope(entry)}_organisation_{key}"
         self._attr_translation_key = key
-        self._attr_device_info = DeviceInfo(
-            identifiers={organisation_device_identifier(entry)},
-            name=organisation.name,
-            manufacturer=MANUFACTURER,
-            model="Organisation",
-            entry_type=DeviceEntryType.SERVICE,
-            configuration_url=entry.data[CONF_SERVER],
-        )
+        self._attr_device_info = organisation_device_info(entry)
 
 
 class CaldevoRoomEntity(CaldevoEntity):
-    """An entity of a room device; unavailable once the room is gone or filtered out."""
+    """An entity of a room device. Its device is removed once the room is gone or filtered out (see __init__)."""
 
     def __init__(self, coordinator: CaldevoCoordinator, room_id: int, key: str) -> None:
         super().__init__(coordinator)
@@ -75,7 +78,7 @@ class CaldevoRoomEntity(CaldevoEntity):
             identifiers={room_device_identifier(entry, room_id)},
             name=self.room.name,
             manufacturer=MANUFACTURER,
-            model="Raum",
+            model="Room",
             via_device=organisation_device_identifier(entry),
             configuration_url=entry.data[CONF_SERVER],
         )
@@ -100,6 +103,8 @@ def async_add_room_entities(
 
     @callback
     def add_new_rooms() -> None:
+        # A room that vanished had its device and entities removed; if it comes back, add it again.
+        known.intersection_update(coordinator.data.rooms.keys())
         new = coordinator.data.rooms.keys() - known
         if not new:
             return

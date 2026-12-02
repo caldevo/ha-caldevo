@@ -12,7 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import Alarm, CaldevoApiClient, CaldevoAuthError, CaldevoError, Organisation, Room
+from .api import Alarm, CaldevoApiClient, CaldevoAuthError, CaldevoError, CaldevoRateLimitError, Organisation, Room
 from .const import CONF_ROOM_GROUPS, DOMAIN, ORGANISATION_REFRESH_INTERVAL, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +56,8 @@ class CaldevoCoordinator(DataUpdateCoordinator[CaldevoData]):
             alarms = await self.api.async_get_alarms() if organisation.is_caretaker else []
         except CaldevoAuthError as err:
             raise ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key="session_invalid") from err
+        except CaldevoRateLimitError as err:
+            raise UpdateFailed(translation_domain=DOMAIN, translation_key="rate_limited") from err
         except CaldevoError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="update_failed", translation_placeholders={"error": str(err)}

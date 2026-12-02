@@ -24,12 +24,13 @@
     "error": {
       "invalid_pairing_code": "The pairing code is invalid, expired or already used. Create a new one in the app.",
       "rate_limited": "Too many attempts. Wait a minute and try again.",
-      "cannot_connect": "Cannot reach the caldevo server."
+      "cannot_connect": "Cannot reach the caldevo server.",
+      "insecure_server": "Use https. Plain http is only allowed for servers in your local network."
     },
     "abort": {
-      "already_configured": "This organisation is already connected with this account.",
+      "already_configured": "This organisation is already connected with this account. The pairing code has been used: remove the new entry “Home Assistant” under Signed-in devices (Angemeldete Geräte) in the app.",
       "reauth_successful": "Reconnected.",
-      "wrong_account": "The pairing code belongs to another organisation or account. Create it with the account and organisation of this entry."
+      "wrong_account": "The pairing code belongs to another organisation or account. Create it with the account and organisation of this entry, and remove the new entry “Home Assistant” under Signed-in devices (Angemeldete Geräte) in the app."
     }
   },
   "options": {
@@ -45,7 +46,9 @@
       }
     },
     "abort": {
-      "cannot_connect": "Cannot reach the caldevo server."
+      "cannot_connect": "Cannot reach the caldevo server.",
+      "not_loaded": "The integration is not running. Fix the connection first, then configure it.",
+      "reauth_required": "The connection to caldevo has ended. Reconnect it first."
     }
   },
   "entity": {
@@ -107,9 +110,6 @@
     "update_failed": {
       "message": "Error fetching data from caldevo: {error}"
     },
-    "only_heat": {
-      "message": "caldevo rooms only support the heat mode."
-    },
     "valve_position_mode": {
       "message": "The room is controlled by valve position. Switch it back to temperature in the caldevo app to set a target temperature."
     },
@@ -118,6 +118,9 @@
     },
     "set_temperature_failed": {
       "message": "Could not set the target temperature: {error}"
+    },
+    "rate_limited": {
+      "message": "Too many requests to caldevo. Try again in a minute; automations should not change many rooms at once."
     }
   }
 }

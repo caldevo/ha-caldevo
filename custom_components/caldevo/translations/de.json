@@ -24,12 +24,13 @@
     "error": {
       "invalid_pairing_code": "Der Kopplungscode ist ungültig, abgelaufen oder schon verwendet. Erzeuge in der App einen neuen.",
       "rate_limited": "Zu viele Versuche. Warte eine Minute und versuche es dann noch einmal.",
-      "cannot_connect": "Der caldevo-Server ist nicht erreichbar."
+      "cannot_connect": "Der caldevo-Server ist nicht erreichbar.",
+      "insecure_server": "Verwende https. Unverschlüsseltes http ist nur für Server in Deinem lokalen Netz erlaubt."
     },
     "abort": {
-      "already_configured": "Diese Organisation ist mit diesem Konto schon verbunden.",
+      "already_configured": "Diese Organisation ist mit diesem Konto schon verbunden. Der Kopplungscode ist verbraucht: Entferne in der App unter Angemeldete Geräte den neuen Eintrag „Home Assistant“.",
       "reauth_successful": "Wieder verbunden.",
-      "wrong_account": "Der Kopplungscode gehört zu einer anderen Organisation oder einem anderen Konto. Erzeuge ihn mit Konto und Organisation dieses Eintrags."
+      "wrong_account": "Der Kopplungscode gehört zu einer anderen Organisation oder einem anderen Konto. Erzeuge ihn mit Konto und Organisation dieses Eintrags und entferne in der App unter Angemeldete Geräte den neuen Eintrag „Home Assistant“."
     }
   },
   "options": {
@@ -45,7 +46,9 @@
       }
     },
     "abort": {
-      "cannot_connect": "Der caldevo-Server ist nicht erreichbar."
+      "cannot_connect": "Der caldevo-Server ist nicht erreichbar.",
+      "not_loaded": "Die Integration läuft gerade nicht. Stelle zuerst die Verbindung wieder her, dann kannst Du sie konfigurieren.",
+      "reauth_required": "Die Verbindung zu caldevo ist beendet. Verbinde sie zuerst neu."
     }
   },
   "entity": {
@@ -107,9 +110,6 @@
     "update_failed": {
       "message": "Fehler beim Abrufen der Daten von caldevo: {error}"
     },
-    "only_heat": {
-      "message": "caldevo-Räume kennen nur den Modus Heizen."
-    },
     "valve_position_mode": {
       "message": "Der Raum wird über die Ventilöffnung gesteuert. Stelle ihn in der caldevo-App wieder auf Temperatur um, dann kannst Du die Zieltemperatur einstellen."
     },
@@ -118,6 +118,9 @@
     },
     "set_temperature_failed": {
       "message": "Die Zieltemperatur konnte nicht gesetzt werden: {error}"
+    },
+    "rate_limited": {
+      "message": "Zu viele Anfragen an caldevo. Versuche es in einer Minute noch einmal; Automationen sollten nicht viele Räume auf einmal ändern."
     }
   }
 }

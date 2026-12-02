@@ -123,7 +123,9 @@ async def test_entities(
     assert kitchen.attributes[ATTR_MIN_TEMP] == 7.0
     assert kitchen.attributes[ATTR_MAX_TEMP] == 26.0
     assert kitchen.attributes[ATTR_TARGET_TEMP_STEP] == 0.5
-    assert hass.states.get("climate.saal").attributes[ATTR_HVAC_ACTION] == "idle"
+    hall = hass.states.get("climate.saal")
+    assert hall.attributes[ATTR_HVAC_ACTION] == "idle"
+    assert hall.attributes[ATTR_TEMPERATURE] is None  # valve position mode: the stored target is not in effect
 
     assert hass.states.get("binary_sensor.kuche_meldung") is None  # entity ids follow the English names
     assert hass.states.get("binary_sensor.kuche_alarm").state == "off"
@@ -261,9 +263,76 @@ async def test_lost_organisation_access_starts_reauth(
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
 
 
+async def _poll(hass: HomeAssistant) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await hass.async_block_till_done()
+
+
 @pytest.mark.usefixtures("mock_server")
-async def test_remove_device_only_for_vanished_rooms(
-    hass: HomeAssistant, mock_config_entry: MockConfigEntry, device_registry: dr.DeviceRegistry, rooms: list
+async def test_vanished_room_is_removed_and_comes_back(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    rooms: list,
+) -> None:
+    await _setup(hass, mock_config_entry)
+    kitchen_identifier = {(DOMAIN, f"{UNIQUE_ID}_room_11")}
+    kitchen = rooms.pop(0)
+
+    await _poll(hass)
+    assert device_registry.async_get_device(identifiers=kitchen_identifier) is None
+    assert entity_registry.async_get("climate.kuche") is None
+    assert hass.states.get("climate.kuche") is None
+
+    rooms.append(kitchen)
+    await _poll(hass)
+    assert device_registry.async_get_device(identifiers=kitchen_identifier) is not None
+    assert hass.states.get("climate.kuche").state == "heat"
+
+
+@pytest.mark.usefixtures("mock_server")
+async def test_renamed_room_and_organisation_follow_the_app(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+    rooms: list,
+    organisation: dict,
+) -> None:
+    await _setup(hass, mock_config_entry)
+    hall = device_registry.async_get_device(identifiers={(DOMAIN, f"{UNIQUE_ID}_room_12")})
+    device_registry.async_update_device(hall.id, name_by_user="Mein Saal")
+
+    rooms[0]["name"] = "Wohnküche"
+    rooms[1]["name"] = "Großer Saal"
+    organisation["name"] = "Haus am Meer"
+    await _poll(hass)  # the organisation is cached; rooms follow at once
+    kitchen = device_registry.async_get_device(identifiers={(DOMAIN, f"{UNIQUE_ID}_room_11")})
+    hall = device_registry.async_get_device(identifiers={(DOMAIN, f"{UNIQUE_ID}_room_12")})
+    assert kitchen.name == "Wohnküche"
+    assert hall.name == "Großer Saal"
+    assert hall.name_by_user == "Mein Saal"
+
+
+@pytest.mark.usefixtures("mock_server")
+async def test_rooms_link_to_organisation_device_for_room_users(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry, device_registry: dr.DeviceRegistry, organisation: dict
+) -> None:
+    organisation["isCaretaker"] = False
+    await _setup(hass, mock_config_entry)
+
+    room = device_registry.async_get_device(identifiers={(DOMAIN, f"{UNIQUE_ID}_room_11")})
+    org = device_registry.async_get_device(identifiers={(DOMAIN, f"{UNIQUE_ID}_organisation")})
+    assert org is not None
+    assert room.via_device_id == org.id
+
+
+async def test_remove_device(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_server: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
 ) -> None:
     from custom_components.caldevo import async_remove_config_entry_device
 
@@ -273,22 +342,158 @@ async def test_remove_device_only_for_vanished_rooms(
     assert not await async_remove_config_entry_device(hass, mock_config_entry, kitchen)
     assert not await async_remove_config_entry_device(hass, mock_config_entry, organisation)
 
-    rooms.pop(0)
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
-    await hass.async_block_till_done()
-    assert hass.states.get("climate.kuche").state == "unavailable"
+    # Not loaded (e.g. waiting for reauth): no runtime data, a leftover room device may go.
+    await hass.config_entries.async_unload(mock_config_entry.entry_id)
     assert await async_remove_config_entry_device(hass, mock_config_entry, kitchen)
+    assert not await async_remove_config_entry_device(hass, mock_config_entry, organisation)
+
+
+async def test_rotation_does_not_overwrite_a_newer_stored_token(
+    hass: HomeAssistant, mock_server: AiohttpClientMocker, mock_config_entry: MockConfigEntry
+) -> None:
+    """A request of the old session may refresh after a reauth stored the new session's token."""
+    await _setup(hass, mock_config_entry)
+    hass.config_entries.async_update_entry(
+        mock_config_entry, data={**mock_config_entry.data, CONF_REFRESH_TOKEN: "refresh-reauth"}
+    )
+    api = mock_config_entry.runtime_data.api
+    api._tokens.access_token = None  # force a refresh of the old session
+
+    await api.async_get_rooms()
+
+    assert mock_config_entry.data[CONF_REFRESH_TOKEN] == "refresh-reauth"
+
+
+async def test_refresh_401_is_retried_once_before_reauth(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    mock_server: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """The backend answers a refresh that lost a database write conflict with 401."""
+    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+    responses = iter([HTTPStatus.UNAUTHORIZED, HTTPStatus.OK])
+
+    async def refresh(method, url, data):
+        status = next(responses)
+        return AiohttpClientMockResponse(method, url, status, json=session_dto() if status == HTTPStatus.OK else None)
+
+    mock_server.clear_requests()
+    mock_server.post(f"{API}/session/refresh", side_effect=refresh)
+    mock_server.get(
+        f"{API}/integration/organisation",
+        json={
+            "id": "x",
+            "name": "Haus am See",
+            "temperatureRange": {"min": 7, "max": 26, "step": 0.5},
+            "isCaretaker": False,
+        },
+    )
+    mock_server.get(f"{API}/integration/rooms", json=[])
+    await _setup(hass, mock_config_entry)
+
+    assert mock_config_entry.state is ConfigEntryState.LOADED
+    assert mock_config_entry.data[CONF_REFRESH_TOKEN] == "refresh-1"
+
+
+async def test_refresh_server_error_keeps_token_and_does_not_reauth(
+    hass: HomeAssistant,
+    mock_server: AiohttpClientMocker,
+    mock_config_entry: MockConfigEntry,
+    organisation: dict,
+    rooms: list,
+) -> None:
+    await _setup(hass, mock_config_entry)
+    mock_config_entry.runtime_data.api._tokens.access_token = None
+    mock_server.clear_requests()
+    mock_server.post(f"{API}/session/refresh", status=HTTPStatus.SERVICE_UNAVAILABLE)
+
+    await _poll(hass)
+
+    assert mock_config_entry.data[CONF_REFRESH_TOKEN] == "refresh-1"
+    assert hass.states.get("climate.kuche").state == "unavailable"
+    assert hass.config_entries.flow.async_progress() == []
+
+
+async def test_poll_rate_limited(
+    hass: HomeAssistant, mock_server: AiohttpClientMocker, mock_config_entry: MockConfigEntry, organisation: dict
+) -> None:
+    await _setup(hass, mock_config_entry)
+    mock_server.clear_requests()
+    mock_server.get(f"{API}/integration/rooms", status=HTTPStatus.TOO_MANY_REQUESTS)
+
+    await _poll(hass)
+
+    assert hass.states.get("climate.kuche").state == "unavailable"
+    assert hass.config_entries.flow.async_progress() == []
+
+
+async def test_set_temperature_rate_limited_has_a_message(
+    hass: HomeAssistant, mock_server: AiohttpClientMocker, mock_config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, mock_config_entry)
+    mock_server.put(f"{API}/integration/rooms/11/target-temperature", status=HTTPStatus.TOO_MANY_REQUESTS)
+
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {ATTR_ENTITY_ID: "climate.kuche", ATTR_TEMPERATURE: 20},
+            blocking=True,
+        )
+    assert err.value.translation_key == "rate_limited"
+    assert str(err.value)
+
+
+async def test_set_temperature_forbidden_room_is_rejected_without_reauth(
+    hass: HomeAssistant, mock_server: AiohttpClientMocker, mock_config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, mock_config_entry)
+    mock_server.put(f"{API}/integration/rooms/11/target-temperature", status=HTTPStatus.FORBIDDEN)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {ATTR_ENTITY_ID: "climate.kuche", ATTR_TEMPERATURE: 20},
+            blocking=True,
+        )
+    assert err.value.translation_key == "set_temperature_rejected"
+    assert hass.config_entries.flow.async_progress() == []
+
+
+async def test_set_temperature_with_revoked_session_starts_reauth(
+    hass: HomeAssistant, mock_server: AiohttpClientMocker, mock_config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, mock_config_entry)
+    mock_server.clear_requests()
+    mock_server.put(f"{API}/integration/rooms/11/target-temperature", status=HTTPStatus.UNAUTHORIZED)
+    mock_server.post(f"{API}/session/refresh", status=HTTPStatus.UNAUTHORIZED)
+
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_SET_TEMPERATURE,
+            {ATTR_ENTITY_ID: "climate.kuche", ATTR_TEMPERATURE: 20},
+            blocking=True,
+        )
+    await hass.async_block_till_done()
+    assert err.value.translation_key == "session_invalid"
+    assert [flow["context"]["source"] for flow in hass.config_entries.flow.async_progress()] == ["reauth"]
 
 
 @pytest.mark.usefixtures("mock_server")
-async def test_diagnostics_redact_tokens(hass: HomeAssistant, mock_config_entry: MockConfigEntry) -> None:
+async def test_diagnostics_redact_tokens_and_names(hass: HomeAssistant, mock_config_entry: MockConfigEntry) -> None:
     await _setup(hass, mock_config_entry)
 
     diagnostics = await async_get_config_entry_diagnostics(hass, mock_config_entry)
 
     assert diagnostics["entry"]["data"][CONF_REFRESH_TOKEN] == "**REDACTED**"
-    assert "refresh-1" not in str(diagnostics)
-    assert len(diagnostics["rooms"]) == 2
+    text = str(diagnostics)
+    for secret in ("refresh-1", "Haus am See", "Küche", "Erdgeschoss", "Heizkörper Fenster", UNIQUE_ID.split("_")[1]):
+        assert secret not in text
+    assert [room["id"] for room in diagnostics["rooms"]] == [11, 12]
 
 
 @pytest.mark.usefixtures("mock_server")

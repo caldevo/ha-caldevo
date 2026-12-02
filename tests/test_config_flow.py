@@ -162,4 +162,43 @@ async def test_options_filter_room_groups(hass: HomeAssistant, mock_config_entry
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_config_entry.options == {CONF_ROOM_GROUPS: [1]}
     assert hass.states.get("climate.kuche").state == "heat"
-    assert hass.states.get("climate.saal").state == "unavailable"
+    assert hass.states.get("climate.saal") is None
+
+
+async def test_options_need_a_loaded_entry(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_config_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.post(f"{API}/session/refresh", status=HTTPStatus.SERVICE_UNAVAILABLE)
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_loaded"
+
+
+@pytest.mark.parametrize("server", ["http://web.caldevo.app", "http://93.184.216.34:8080"])
+async def test_plain_http_only_in_local_network(hass: HomeAssistant, server: str) -> None:
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_SERVER: server, CONF_PAIRING_CODE: "ABCDEFGH"}
+    )
+    assert result["errors"] == {CONF_SERVER: "insecure_server"}
+
+
+@pytest.mark.parametrize(
+    ("location_name", "device_name"),
+    [("", "Home Assistant"), ("   ", "Home Assistant"), ("x" * 150, "x" * 100)],
+)
+@pytest.mark.usefixtures("no_setup")
+async def test_device_name_fits_the_backend(
+    hass: HomeAssistant, mock_server: AiohttpClientMocker, location_name: str, device_name: str
+) -> None:
+    hass.config.location_name = location_name
+    result = await _start(hass)
+    await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_SERVER: SERVER, CONF_PAIRING_CODE: " abcd-efgh "}
+    )
+    pair_call = next(call for call in mock_server.mock_calls if str(call[1]).endswith("/integration/pair"))
+    assert pair_call[2] == {"code": "abcd-efgh", "deviceName": device_name}

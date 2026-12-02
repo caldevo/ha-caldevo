@@ -99,6 +99,12 @@ def session_dto(token: str = "access-1", refresh_token: str = "refresh-1") -> di
 
 
 @pytest.fixture(autouse=True)
+def no_refresh_retry_delay() -> Generator[None]:
+    with patch("custom_components.caldevo.api.REFRESH_RETRY_DELAY_SECONDS", 0):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Load custom_components/ in every test."""
 

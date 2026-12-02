@@ -7,7 +7,7 @@ import logging
 from typing import Any
 from urllib.parse import urlsplit
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -23,10 +23,12 @@ import voluptuous as vol
 
 from .api import (
     CaldevoApiClient,
+    CaldevoAuthError,
     CaldevoError,
     CaldevoInvalidPairingCodeError,
     CaldevoRateLimitError,
     Organisation,
+    is_insecure_server,
     normalize_server,
 )
 from .const import (
@@ -48,7 +50,7 @@ PAIRING_CODE_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.TE
 
 def entry_unique_id(server: str, organisation_id: str, user_id: int) -> str:
     """One entry per server, organisation and user: the same organisation may be paired by several users."""
-    host = urlsplit(normalize_server(server)).netloc
+    host = urlsplit(normalize_server(server)).netloc.lower()
     return f"{host}_{organisation_id}_{user_id}"
 
 
@@ -59,7 +61,11 @@ class CaldevoConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             server = normalize_server(user_input[CONF_SERVER])
-            paired = await self._async_pair(server, user_input[CONF_PAIRING_CODE], errors)
+            if is_insecure_server(server):
+                errors[CONF_SERVER] = "insecure_server"
+                paired = None
+            else:
+                paired = await self._async_pair(server, user_input[CONF_PAIRING_CODE], errors)
             if paired is not None:
                 organisation, user_id, refresh_token = paired
                 await self.async_set_unique_id(entry_unique_id(server, organisation.id, user_id))
@@ -110,7 +116,7 @@ class CaldevoConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_pair(self, server: str, code: str, errors: dict[str, str]) -> tuple[Organisation, int, str] | None:
         session = async_get_clientsession(self.hass)
         try:
-            pairing = await CaldevoApiClient.async_pair(session, server, code, self.hass.config.location_name)
+            pairing = await CaldevoApiClient.async_pair(session, server, code, self.hass.config.location_name or "")
             api = CaldevoApiClient(session, server, pairing.refresh_token, access_token=pairing.access_token)
             organisation = await api.async_get_organisation()
         except CaldevoInvalidPairingCodeError:
@@ -139,9 +145,15 @@ class CaldevoOptionsFlow(OptionsFlowWithReload):
             return self.async_create_entry(data={CONF_ROOM_GROUPS: [int(g) for g in user_input[CONF_ROOM_GROUPS]]})
 
         entry: CaldevoConfigEntry = self.config_entry
+        if entry.state is not ConfigEntryState.LOADED:
+            # A temporary client would rotate the refresh token without storing it; use the loaded one only.
+            return self.async_abort(reason="not_loaded")
         try:
             # Unfiltered: the coordinator only holds the rooms of the groups chosen so far.
             rooms = await entry.runtime_data.api.async_get_rooms()
+        except CaldevoAuthError:
+            entry.async_start_reauth(self.hass)
+            return self.async_abort(reason="reauth_required")
         except CaldevoError:
             return self.async_abort(reason="cannot_connect")
 

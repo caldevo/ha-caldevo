@@ -74,8 +74,12 @@ class CaldevoTransmissionStatusSensor(CaldevoRoomEntity, SensorEntity):
         return {"last_contact": self.room.last_contact_at}
 
 
+# State attributes are limited to 16 KiB in the recorder; the state carries the full count.
+MAX_ALARMS_IN_ATTRIBUTES = 20
+
+
 class CaldevoOpenAlarmsSensor(CaldevoOrganisationEntity, SensorEntity):
-    """The alarm inbox of a caretaker: number of pending alarms, details in the attributes."""
+    """The alarm inbox of a caretaker: number of pending alarms, the newest ones in the attributes."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -98,6 +102,7 @@ class CaldevoOpenAlarmsSensor(CaldevoOrganisationEntity, SensorEntity):
                     "since": alarm.since,
                     "in_progress": alarm.in_progress_since is not None,
                 }
-                for alarm in self.coordinator.data.alarms
+                # The API sorts oldest first.
+                for alarm in reversed(self.coordinator.data.alarms[-MAX_ALARMS_IN_ATTRIBUTES:])
             ]
         }

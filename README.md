@@ -16,7 +16,7 @@ Automationen heraus.
 Ohne HACS: Den Ordner `custom_components/caldevo` in das Verzeichnis `custom_components` Deiner Home-Assistant-
 Konfiguration kopieren und neu starten.
 
-Voraussetzung ist Home Assistant 2025.8 oder neuer.
+Voraussetzung ist Home Assistant 2026.2 oder neuer.
 
 ## Verbinden
 
@@ -113,7 +113,7 @@ automations.
 
 With [HACS](https://hacs.xyz): HACS › ⋮ › **Custom repositories** › `https://github.com/caldevo/ha-caldevo`, type
 **Integration**; then download **caldevo** and restart Home Assistant. Without HACS, copy `custom_components/caldevo`
-into your configuration's `custom_components` folder and restart. Requires Home Assistant 2025.8 or newer.
+into your configuration's `custom_components` folder and restart. Requires Home Assistant 2026.2 or newer.
 
 ## Connect
 

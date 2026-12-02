@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .api import CaldevoAuthError, CaldevoError, CaldevoRequestRejectedError, ControlMode
+from .api import CaldevoAuthError, CaldevoError, CaldevoRateLimitError, CaldevoRequestRejectedError, ControlMode
 from .const import DOMAIN
 from .coordinator import CaldevoConfigEntry, CaldevoCoordinator
 from .entity import CaldevoRoomEntity, async_add_room_entities
@@ -50,6 +50,9 @@ class CaldevoRoomClimate(CaldevoRoomEntity, ClimateEntity):
 
     @property
     def target_temperature(self) -> float | None:
+        # In valve position mode (commissioning) the stored target temperature is not in effect.
+        if self.room.control_mode == ControlMode.VALVE_POSITION:
+            return None
         return self.room.target_temperature
 
     @property
@@ -69,9 +72,7 @@ class CaldevoRoomClimate(CaldevoRoomEntity, ClimateEntity):
         return self.coordinator.data.organisation.temperature_range.step
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """Heat is the only mode; accepted so that generic thermostat cards and scenes don't fail."""
-        if hvac_mode != HVACMode.HEAT:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="only_heat")
+        """Heat is the only mode, and Home Assistant rejects the others before calling this."""
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         temperature = kwargs.get(ATTR_TEMPERATURE)
@@ -88,6 +89,8 @@ class CaldevoRoomClimate(CaldevoRoomEntity, ClimateEntity):
                 translation_key="set_temperature_rejected",
                 translation_placeholders={"message": err.message or str(err.status)},
             ) from err
+        except CaldevoRateLimitError as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="rate_limited") from err
         except CaldevoAuthError as err:
             self.coordinator.config_entry.async_start_reauth(self.hass)
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="session_invalid") from err

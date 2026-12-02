@@ -15,6 +15,7 @@ from custom_components.caldevo.api import (
     CaldevoAuthError,
     CaldevoConnectionError,
     Room,
+    is_insecure_server,
     normalize_server,
 )
 
@@ -34,7 +35,9 @@ async def test_parallel_requests_refresh_only_once(hass: HomeAssistant, aioclien
     aioclient_mock.post(f"{API}/session/refresh", side_effect=slow_refresh)
     aioclient_mock.get(f"{API}/integration/rooms", json=[])
     aioclient_mock.get(f"{API}/integration/alarms", json=[])
-    api = CaldevoApiClient(async_get_clientsession(hass), SERVER, "refresh-0", on_refresh_token=rotated.append)
+    api = CaldevoApiClient(
+        async_get_clientsession(hass), SERVER, "refresh-0", on_refresh_token=lambda new, _: rotated.append(new)
+    )
 
     await asyncio.gather(api.async_get_rooms(), api.async_get_alarms())
 
@@ -57,6 +60,31 @@ async def test_html_error_page_is_connection_error(hass: HomeAssistant, aioclien
 
     with pytest.raises(CaldevoConnectionError):
         await api.async_get_rooms()
+
+
+async def test_malformed_refresh_body_is_connection_error(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(f"{API}/session/refresh", text="<html>maintenance</html>")
+    api = CaldevoApiClient(async_get_clientsession(hass), SERVER, "refresh-0")
+
+    with pytest.raises(CaldevoConnectionError):
+        await api.async_get_rooms()
+
+
+@pytest.mark.parametrize(
+    ("server", "insecure"),
+    [
+        ("https://web.caldevo.app", False),
+        ("http://web.caldevo.app", True),
+        ("http://localhost:5154", False),
+        ("http://caldevo.local", False),
+        ("http://192.168.1.20", False),
+        ("http://93.184.216.34", True),
+    ],
+)
+def test_is_insecure_server(server: str, insecure: bool) -> None:
+    assert is_insecure_server(server) is insecure
 
 
 def test_unknown_enum_values_are_tolerated() -> None:

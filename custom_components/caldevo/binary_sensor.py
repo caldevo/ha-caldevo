@@ -28,7 +28,7 @@ async def async_setup_entry(
 
 
 class CaldevoRoomAlarmBinarySensor(CaldevoRoomEntity, BinarySensorEntity):
-    """On while the room has pending alarms the user sees: room users only those affecting the room (ADR0024)."""
+    """On while the room has pending alarms the user sees: room users only those affecting the room."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_translation_key = "alarm"

@@ -9,18 +9,26 @@ ignores unknown fields and maps unknown enum values to ``None`` instead of faili
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from http import HTTPStatus
+from ipaddress import ip_address
 from json import loads as json_loads
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 
 API_PREFIX = "/api/v1"
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
+# The backend answers a refresh that lost a database write conflict with 401 although the session is intact (the
+# transaction rolled back, the token is still valid). One retry tells that apart from a revoked session.
+REFRESH_RETRY_DELAY_SECONDS = 2.0
+# PairRequestDto: DeviceName is required and at most 100 characters.
+DEVICE_NAME_MAX_LENGTH = 100
 
 
 class CaldevoError(Exception):
@@ -28,19 +36,28 @@ class CaldevoError(Exception):
 
 
 class CaldevoConnectionError(CaldevoError):
-    """The server could not be reached or answered with a server error."""
+    """The server could not be reached, answered with a server error or with an unexpected body."""
 
 
 class CaldevoAuthError(CaldevoError):
     """The session is no longer valid: revoked, expired or the user lost access to the organisation."""
 
+    def __init__(self, message: str = "The caldevo session is no longer valid") -> None:
+        super().__init__(message)
+
 
 class CaldevoInvalidPairingCodeError(CaldevoError):
     """The pairing code is unknown, expired or already used."""
 
+    def __init__(self, message: str = "The pairing code is invalid, expired or already used") -> None:
+        super().__init__(message)
+
 
 class CaldevoRateLimitError(CaldevoError):
     """Too many requests; the server asks to slow down."""
+
+    def __init__(self, message: str = "Too many requests to caldevo") -> None:
+        super().__init__(message)
 
 
 class CaldevoRequestRejectedError(CaldevoError):
@@ -208,7 +225,6 @@ class PairingResult:
     access_token: str
     refresh_token: str
     user_id: int
-    user_name: str
 
 
 @dataclass(slots=True)
@@ -218,13 +234,14 @@ class _Tokens:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
-TokenCallback = Callable[[str], Awaitable[None] | None]
+# Called with (new refresh token, replaced refresh token) after every rotation.
+TokenCallback = Callable[[str, str], None]
 
 
 class CaldevoApiClient:
     """Talks to one caldevo server with one integration session.
 
-    Refresh tokens rotate on every refresh (ADR0023). Each successor is handed to ``on_refresh_token`` right away so
+    Refresh tokens rotate on every refresh. Each successor is handed to ``on_refresh_token`` right away so
     the caller can persist it; losing one is tolerated by the server for a few days.
     """
 
@@ -248,37 +265,44 @@ class CaldevoApiClient:
     @staticmethod
     async def async_pair(session: aiohttp.ClientSession, server: str, code: str, device_name: str) -> PairingResult:
         """Trade a pairing code from the app for an integration session."""
+        # The backend rejects an empty or over-long device name with the same 400 as a wrong code.
+        device_name = device_name.strip()[:DEVICE_NAME_MAX_LENGTH] or "Home Assistant"
         url = f"{normalize_server(server)}{API_PREFIX}/integration/pair"
         try:
             async with session.post(
-                url, json={"code": code, "deviceName": device_name}, timeout=REQUEST_TIMEOUT
+                url, json={"code": code.strip(), "deviceName": device_name}, timeout=REQUEST_TIMEOUT
             ) as response:
-                if response.status == HTTPStatus.BAD_REQUEST:
-                    raise CaldevoInvalidPairingCodeError
-                if response.status == HTTPStatus.TOO_MANY_REQUESTS:
-                    raise CaldevoRateLimitError
-                if response.status != HTTPStatus.OK:
-                    raise CaldevoConnectionError(f"Pairing failed with HTTP {response.status}")
-                data = await response.json()
+                status = response.status
+                body = await response.read()
         except (aiohttp.ClientError, TimeoutError) as err:
             raise CaldevoConnectionError(str(err)) from err
 
-        user = data["user"]
-        return PairingResult(
-            access_token=data["token"],
-            refresh_token=data["refreshToken"],
-            user_id=user["id"],
-            user_name=user.get("name") or user.get("username") or "",
-        )
+        if status == HTTPStatus.BAD_REQUEST:
+            raise CaldevoInvalidPairingCodeError
+        if status == HTTPStatus.TOO_MANY_REQUESTS:
+            raise CaldevoRateLimitError
+        if status != HTTPStatus.OK:
+            raise CaldevoConnectionError(f"Pairing failed with HTTP {status}")
+        with _unexpected_body("pairing"):
+            data = json_loads(body)
+            return PairingResult(
+                access_token=data["token"], refresh_token=data["refreshToken"], user_id=data["user"]["id"]
+            )
 
     async def async_get_organisation(self) -> Organisation:
-        return Organisation.from_json(await self._request("GET", "/integration/organisation"))
+        data = await self._request("GET", "/integration/organisation")
+        with _unexpected_body("organisation"):
+            return Organisation.from_json(data)
 
     async def async_get_rooms(self) -> list[Room]:
-        return [Room.from_json(room) for room in await self._request("GET", "/integration/rooms")]
+        data = await self._request("GET", "/integration/rooms")
+        with _unexpected_body("rooms"):
+            return [Room.from_json(room) for room in data]
 
     async def async_get_alarms(self) -> list[Alarm]:
-        return [Alarm.from_json(alarm) for alarm in await self._request("GET", "/integration/alarms")]
+        data = await self._request("GET", "/integration/alarms")
+        with _unexpected_body("alarms"):
+            return [Alarm.from_json(alarm) for alarm in data]
 
     async def async_set_target_temperature(self, room_id: int, value: float) -> None:
         await self._request("PUT", f"/integration/rooms/{room_id}/target-temperature", json={"value": value})
@@ -298,7 +322,7 @@ class CaldevoApiClient:
         if response_status == HTTPStatus.TOO_MANY_REQUESTS:
             raise CaldevoRateLimitError
         if response_status == HTTPStatus.FORBIDDEN and method == "GET":
-            # The user lost access to the organisation while the access token was still valid (ADR0029).
+            # The user lost access to the organisation while the access token was still valid.
             raise CaldevoAuthError
         if HTTPStatus.BAD_REQUEST <= response_status < HTTPStatus.INTERNAL_SERVER_ERROR:
             detail = data.get("detail") if isinstance(data, dict) else None
@@ -331,17 +355,47 @@ class CaldevoApiClient:
 
             status, data = await self._send("POST", "/session/refresh", self._tokens.refresh_token, None)
             if status == HTTPStatus.UNAUTHORIZED:
+                await asyncio.sleep(REFRESH_RETRY_DELAY_SECONDS)
+                status, data = await self._send("POST", "/session/refresh", self._tokens.refresh_token, None)
+            if status == HTTPStatus.UNAUTHORIZED:
                 raise CaldevoAuthError
+            if status == HTTPStatus.TOO_MANY_REQUESTS:
+                raise CaldevoRateLimitError
             if status != HTTPStatus.OK:
                 raise CaldevoConnectionError(f"Token refresh failed with HTTP {status}")
 
-            self._tokens.access_token = data["token"]
-            self._tokens.refresh_token = data["refreshToken"]
+            with _unexpected_body("token refresh"):
+                access_token, refresh_token = data["token"], data["refreshToken"]
+            replaced = self._tokens.refresh_token
+            self._tokens.access_token = access_token
+            self._tokens.refresh_token = refresh_token
             if self._on_refresh_token is not None:
-                result = self._on_refresh_token(self._tokens.refresh_token)
-                if result is not None:
-                    await result
-            return self._tokens.access_token
+                self._on_refresh_token(refresh_token, replaced)
+            return access_token
+
+
+@contextmanager
+def _unexpected_body(what: str) -> Iterator[None]:
+    """A 200 with a body that doesn't match the contract (a proxy page, a broken deployment) is a server problem."""
+    try:
+        yield
+    except (KeyError, TypeError, ValueError) as err:
+        raise CaldevoConnectionError(f"Unexpected {what} response from caldevo: {err!r}") from err
+
+
+def is_insecure_server(server: str) -> bool:
+    """Plain http only for servers in the local network: a refresh token is valid for 30 days."""
+    parts = urlsplit(normalize_server(server))
+    if parts.scheme == "https":
+        return False
+    host = (parts.hostname or "").lower()
+    if host == "localhost" or host.endswith((".local", ".localhost", ".test")):
+        return False
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return True
+    return address.is_global
 
 
 def normalize_server(server: str) -> str:

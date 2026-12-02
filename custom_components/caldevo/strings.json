@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect caldevo",
-        "description": "In the caldevo app, open Settings › Account › Home Assistant and create a pairing code. Home Assistant gets access to the rooms you see in that organisation, with your rights.",
+        "description": "In the caldevo app, open Einstellungen › Home Assistant verbinden (Settings › Connect Home Assistant) and create a pairing code. Home Assistant gets access to the rooms you see in that organisation, with your rights.",
         "data": {
           "server": "Server",
           "pairing_code": "Pairing code"
@@ -15,7 +15,7 @@
       },
       "reauth_confirm": {
         "title": "Reconnect caldevo",
-        "description": "The connection to {organisation} has ended: it was revoked in the app, or Home Assistant was offline for more than 30 days. Create a new pairing code in the caldevo app (Settings › Account › Home Assistant) for the same organisation and account.",
+        "description": "The connection to {organisation} has ended: it was revoked in the app, or Home Assistant was offline for more than 30 days. Create a new pairing code in the caldevo app (Einstellungen › Home Assistant verbinden) for the same organisation and account.",
         "data": {
           "pairing_code": "Pairing code"
         }

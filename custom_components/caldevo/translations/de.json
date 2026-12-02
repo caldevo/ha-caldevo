@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "caldevo verbinden",
-        "description": "Öffne in der caldevo-App Einstellungen › Konto › Home Assistant und erzeuge einen Kopplungscode. Home Assistant erhält Zugriff auf die Räume, die Du in dieser Organisation siehst, mit Deinen Rechten.",
+        "description": "Öffne in der caldevo-App Einstellungen › Home Assistant verbinden und erzeuge einen Kopplungscode. Home Assistant erhält Zugriff auf die Räume, die Du in dieser Organisation siehst, mit Deinen Rechten.",
         "data": {
           "server": "Server",
           "pairing_code": "Kopplungscode"
@@ -15,7 +15,7 @@
       },
       "reauth_confirm": {
         "title": "caldevo neu verbinden",
-        "description": "Die Verbindung zu {organisation} ist beendet: Sie wurde in der App widerrufen, oder Home Assistant war länger als 30 Tage offline. Erzeuge in der caldevo-App (Einstellungen › Konto › Home Assistant) einen neuen Kopplungscode für dieselbe Organisation und dasselbe Konto.",
+        "description": "Die Verbindung zu {organisation} ist beendet: Sie wurde in der App widerrufen, oder Home Assistant war länger als 30 Tage offline. Erzeuge in der caldevo-App (Einstellungen › Home Assistant verbinden) einen neuen Kopplungscode für dieselbe Organisation und dasselbe Konto.",
         "data": {
           "pairing_code": "Kopplungscode"
         }
